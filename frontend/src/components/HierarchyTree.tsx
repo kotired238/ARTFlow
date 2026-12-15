@@ -10,6 +10,10 @@ interface Props {
   epics: Epic[];
   features: Feature[];
   onOpen: (id: number) => void;
+  /** Load state of epics/features; without it an outage would read as "no epics". */
+  isLoading?: boolean;
+  error?: unknown;
+  onRetry?: () => void;
 }
 
 /** Move focus between visible tree rows with ↑/↓; ←/→ collapse/expand. */
@@ -23,7 +27,7 @@ function onTreeKeyDown(e: KeyboardEvent<HTMLElement>) {
   rows[Math.min(rows.length - 1, Math.max(0, index + (e.key === "ArrowDown" ? 1 : -1)))]?.focus();
 }
 
-export function HierarchyTree({ orgId, epics, features, onOpen }: Props) {
+export function HierarchyTree({ orgId, epics, features, onOpen, isLoading = false, error = null, onRetry }: Props) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const unlinked = useUnlinkedItems(orgId);
   const toggle = (key: string, open?: boolean) =>
@@ -45,6 +49,16 @@ export function HierarchyTree({ orgId, epics, features, onOpen }: Props) {
           Org-wide · {totalText.points} · {totalText.percent}
         </span>
       </header>
+      {error ? (
+        <div role="alert" className="mb-2 rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+          Could not load epics and features: {errorMessage(error)}
+          {onRetry && (
+            <button type="button" onClick={onRetry} className="ml-2 font-medium underline">
+              Retry
+            </button>
+          )}
+        </div>
+      ) : null}
       <ul role="tree" aria-label="Epics and features" onKeyDown={onTreeKeyDown} className="min-h-0 flex-1 space-y-1 overflow-y-auto">
         {epics.map((epic) => {
           const children = features.filter((f) => f.epic_id === epic.id);
@@ -83,7 +97,7 @@ export function HierarchyTree({ orgId, epics, features, onOpen }: Props) {
             </TreeNode>
           );
         })}
-        {epics.length === 0 && <EmptyRow text="No epics in this organization yet" />}
+        {epics.length === 0 && !error && <EmptyRow text={isLoading ? "Loading…" : "No epics in this organization yet"} />}
         <TreeNode
           level={1}
           label="No feature"

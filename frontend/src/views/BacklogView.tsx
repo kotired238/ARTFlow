@@ -21,6 +21,7 @@ interface Props {
   query: { data?: WorkItem[]; isPending: boolean; isError: boolean; isFetching: boolean; error: unknown; refetch: () => unknown };
   selectedId: number | null;
   onOpen: (id: number) => void;
+  hierarchy?: { isLoading: boolean; error: unknown; refetch: () => void };
 }
 
 export function BacklogView(props: Props) {
@@ -146,7 +147,15 @@ export function BacklogView(props: Props) {
         </p>
       </section>
       <aside className="flex min-h-0 w-[26rem] shrink-0 flex-col rounded-xl bg-slate-200/60 p-3">
-        <HierarchyTree orgId={props.orgId} epics={props.epics} features={props.features} onOpen={props.onOpen} />
+        <HierarchyTree
+          orgId={props.orgId}
+          epics={props.epics}
+          features={props.features}
+          onOpen={props.onOpen}
+          isLoading={props.hierarchy?.isLoading}
+          error={props.hierarchy?.error}
+          onRetry={props.hierarchy?.refetch}
+        />
       </aside>
     </div>
   );

@@ -92,7 +92,7 @@ def bulk(client, ids, sprint_id):
 
 def test_bulk_assign_and_unschedule(client, org_ctx):
     make, team, sprint = org_ctx["make"], org_ctx["team"], org_ctx["sprint"]
-    a, b, c = (make.item(team, title=t, status="Ready") for t in "ABC")
+    a, _b, c = (make.item(team, title=t, status="Ready") for t in "ABC")
     r = bulk(client, [c["id"], a["id"]], sprint)
     assert r.status_code == 200
     assert [i["id"] for i in r.json()] == [c["id"], a["id"]]  # request order

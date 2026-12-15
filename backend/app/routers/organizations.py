@@ -1,7 +1,7 @@
 from fastapi import APIRouter, status
 from sqlmodel import Session, select
 
-from app.deps import SessionDep
+from app.deps import PathId, SessionDep
 from app.models import Epic, Organization, Sprint, Team
 from app.schemas import OrganizationCreate, OrganizationRead, OrganizationUpdate
 from app.services import apply_changes, conflict, delete, ensure_no_children, get_or_404, save
@@ -29,12 +29,12 @@ def list_organizations(session: SessionDep):
 
 
 @router.get("/{org_id}", response_model=OrganizationRead)
-def get_organization(org_id: int, session: SessionDep):
+def get_organization(org_id: PathId, session: SessionDep):
     return get_or_404(session, Organization, org_id)
 
 
 @router.patch("/{org_id}", response_model=OrganizationRead)
-def update_organization(org_id: int, body: OrganizationUpdate, session: SessionDep):
+def update_organization(org_id: PathId, body: OrganizationUpdate, session: SessionDep):
     org = get_or_404(session, Organization, org_id)
     changes = body.changes()
     if "name" in changes:
@@ -44,7 +44,7 @@ def update_organization(org_id: int, body: OrganizationUpdate, session: SessionD
 
 
 @router.delete("/{org_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_organization(org_id: int, session: SessionDep):
+def delete_organization(org_id: PathId, session: SessionDep):
     org = get_or_404(session, Organization, org_id)
     ensure_no_children(
         session,

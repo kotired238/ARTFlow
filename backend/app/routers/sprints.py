@@ -1,7 +1,7 @@
 from fastapi import APIRouter, status
 from sqlmodel import select
 
-from app.deps import SessionDep
+from app.deps import PathId, QueryId, SessionDep
 from app.enums import SprintStatus
 from app.models import Organization, Sprint, WorkItem
 from app.schemas import SprintCreate, SprintRead, SprintUpdate
@@ -27,7 +27,7 @@ def create_sprint(body: SprintCreate, session: SessionDep):
 @router.get("", response_model=list[SprintRead])
 def list_sprints(
     session: SessionDep,
-    organization_id: int | None = None,
+    organization_id: QueryId = None,
     status: SprintStatus | None = None,
 ):
     stmt = select(Sprint).order_by(Sprint.start_date, Sprint.id)
@@ -39,12 +39,12 @@ def list_sprints(
 
 
 @router.get("/{sprint_id}", response_model=SprintRead)
-def get_sprint(sprint_id: int, session: SessionDep):
+def get_sprint(sprint_id: PathId, session: SessionDep):
     return get_or_404(session, Sprint, sprint_id)
 
 
 @router.patch("/{sprint_id}", response_model=SprintRead)
-def update_sprint(sprint_id: int, body: SprintUpdate, session: SessionDep):
+def update_sprint(sprint_id: PathId, body: SprintUpdate, session: SessionDep):
     sprint = get_or_404(session, Sprint, sprint_id)
     changes = body.changes()
     # Validate the merged date range, not just the fields sent in this request.
@@ -58,7 +58,7 @@ def update_sprint(sprint_id: int, body: SprintUpdate, session: SessionDep):
 
 
 @router.delete("/{sprint_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_sprint(sprint_id: int, session: SessionDep):
+def delete_sprint(sprint_id: PathId, session: SessionDep):
     sprint = get_or_404(session, Sprint, sprint_id)
     ensure_no_children(session, f"sprint {sprint_id}", [(WorkItem.sprint_id, sprint_id, "work item(s)")])
     delete(session, sprint)

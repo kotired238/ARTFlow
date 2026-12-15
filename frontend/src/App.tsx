@@ -73,7 +73,8 @@ function Workspace({
   const [selection, select] = useSelection();
   const teamsQuery = useTeams(orgId);
   const sprintsQuery = useSprints(orgId);
-  const { epics, features } = useFeatures(orgId);
+  const hierarchy = useFeatures(orgId);
+  const { epics, features } = hierarchy;
   const teams = useMemo(() => teamsQuery.data ?? [], [teamsQuery.data]);
   const sprints = useMemo(() => sprintsQuery.data ?? [], [sprintsQuery.data]);
   const [creating, setCreating] = useState(false);
@@ -92,6 +93,18 @@ function Workspace({
       select({ team: teamId, sprint: sprintId });
     }
   }, [teamId, sprintId, selection.team, selection.sprint, teamsQuery.isSuccess, sprintsQuery.isSuccess, select]);
+
+  // Same for backlog filters: a team/sprint id that no longer exists would silently
+  // return an empty list and leave the dropdown showing the wrong option.
+  useEffect(() => {
+    if (!teamsQuery.isSuccess || !sprintsQuery.isSuccess) return;
+    const { team: bteam, sprint: bsprint } = selection.backlog;
+    const staleTeam = bteam !== null && !teams.some((t) => t.id === bteam);
+    const staleSprint = typeof bsprint === "number" && !sprints.some((s) => s.id === bsprint);
+    if (staleTeam || staleSprint) {
+      select({ backlog: { ...(staleTeam && { team: null }), ...(staleSprint && { sprint: DEFAULT_BACKLOG_FILTERS.sprint }) } });
+    }
+  }, [selection.backlog, teams, sprints, teamsQuery.isSuccess, sprintsQuery.isSuccess, select]);
 
   const loadQueries = useTeamLoads(teams, sprintId);
   const loads = useMemo(() => {
@@ -205,6 +218,7 @@ function Workspace({
         filters={selection.backlog}
         onFiltersChange={(patch) => select({ backlog: patch })}
         query={backlogItems}
+        hierarchy={hierarchy}
         selectedId={selectedId}
         onOpen={openItem}
       />

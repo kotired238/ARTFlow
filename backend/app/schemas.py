@@ -13,7 +13,9 @@ Description = Annotated[str, StringConstraints(max_length=5000)]
 Assignee = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 StoryPoints = Annotated[int, Field(ge=0, le=100)]
 Capacity = Annotated[int, Field(ge=0, le=1000)]
-Id = Annotated[int, Field(gt=0)]
+# SQLite INTEGER is signed 64-bit; larger values would overflow the driver (500).
+MAX_ID = 2**63 - 1
+Id = Annotated[int, Field(gt=0, le=MAX_ID)]
 
 
 class InputModel(BaseModel):

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, status
 from sqlmodel import Session, select
 
-from app.deps import SessionDep
+from app.deps import PathId, QueryId, SessionDep
 from app.models import Epic, Feature, Team, WorkItem
 from app.schemas import FeatureCreate, FeatureRead, FeatureUpdate
 from app.services import (
@@ -34,7 +34,7 @@ def create_feature(body: FeatureCreate, session: SessionDep):
 
 
 @router.get("", response_model=list[FeatureRead])
-def list_features(session: SessionDep, epic_id: int | None = None):
+def list_features(session: SessionDep, epic_id: QueryId = None):
     stmt = select(Feature).order_by(Feature.id)
     if epic_id is not None:
         stmt = stmt.where(Feature.epic_id == epic_id)
@@ -42,12 +42,12 @@ def list_features(session: SessionDep, epic_id: int | None = None):
 
 
 @router.get("/{feature_id}", response_model=FeatureRead)
-def get_feature(feature_id: int, session: SessionDep):
+def get_feature(feature_id: PathId, session: SessionDep):
     return to_read(session, [get_or_404(session, Feature, feature_id)])[0]
 
 
 @router.patch("/{feature_id}", response_model=FeatureRead)
-def update_feature(feature_id: int, body: FeatureUpdate, session: SessionDep):
+def update_feature(feature_id: PathId, body: FeatureUpdate, session: SessionDep):
     feature = get_or_404(session, Feature, feature_id)
     changes = body.changes()
     if "epic_id" in changes and changes["epic_id"] != feature.epic_id:
@@ -73,7 +73,7 @@ def update_feature(feature_id: int, body: FeatureUpdate, session: SessionDep):
 
 
 @router.delete("/{feature_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_feature(feature_id: int, session: SessionDep):
+def delete_feature(feature_id: PathId, session: SessionDep):
     feature = get_or_404(session, Feature, feature_id)
     ensure_no_children(
         session, f"feature {feature_id}", [(WorkItem.feature_id, feature_id, "work item(s)")]

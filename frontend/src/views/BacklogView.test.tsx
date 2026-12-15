@@ -172,3 +172,43 @@ describe("Hierarchy in the backlog view", () => {
     expect(epicFetches()).toBeGreaterThan(before);
   });
 });
+
+describe("Backlog resilience", () => {
+  it("drops team/sprint filters from the URL that no longer exist", async () => {
+    const { calls } = openBacklog("/?view=backlog&bteam=99&bsprint=99");
+    await screen.findByText("Invoice PDF export");
+    await waitFor(() => expect(window.location.search).not.toMatch(/bteam|bsprint/));
+    expect(screen.getByLabelText("Filter by team")).toHaveValue("");
+    expect(screen.getByLabelText("Filter by sprint")).toHaveValue("none");
+    expect(workItemCalls(calls).at(-1)).toBe("organization_id=1&unscheduled=true");
+  });
+
+  it("shows a hierarchy error with retry when epics fail to load", async () => {
+    window.history.replaceState(null, "", "/?view=backlog");
+    let fail = true;
+    const { calls } = mockWorkspaceApi({
+      "GET /api/epics": () => (fail ? { status: 503, body: { detail: "Service unavailable" } } : { body: [] }),
+    });
+    renderWithProviders(<App />);
+    const user = userEvent.setup();
+    const tree = await screen.findByRole("region", { name: "Feature hierarchy" });
+    expect(await within(tree).findByRole("alert")).toHaveTextContent("Service unavailable");
+    fail = false;
+    await user.click(within(tree).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(within(tree).queryByRole("alert")).not.toBeInTheDocument());
+    expect(within(tree).getByText("No epics in this organization yet")).toBeInTheDocument();
+    expect(calls.filter((c) => c.path === "/api/epics").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("keeps working and reports errors when the backend is unreachable during a bulk assign", async () => {
+    window.history.replaceState(null, "", "/?view=backlog");
+    mockWorkspaceApi({ "POST /api/work-items/bulk-sprint": () => Promise.reject(new TypeError("Failed to fetch")) });
+    renderWithProviders(<App />);
+    const user = userEvent.setup();
+    await screen.findByText("Invoice PDF export");
+    await user.click(screen.getByLabelText("Select Invoice PDF export"));
+    await user.click(screen.getByRole("button", { name: "Assign" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Bulk assign failed: Cannot reach the ARTFlow API");
+    expect(screen.getByRole("region", { name: "Bulk actions" })).toHaveTextContent("1 selected");
+  });
+});

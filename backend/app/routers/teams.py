@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import case, func
 from sqlmodel import Session, select
 
-from app.deps import SessionDep
+from app.deps import PathId, QueryId, SessionDep
 from app.enums import WorkItemStatus
 from app.models import Organization, Sprint, Team, WorkItem
 from app.schemas import TeamCreate, TeamRead, TeamSprintLoad, TeamUpdate
@@ -35,7 +35,7 @@ def create_team(body: TeamCreate, session: SessionDep):
 
 
 @router.get("", response_model=list[TeamRead])
-def list_teams(session: SessionDep, organization_id: int | None = None):
+def list_teams(session: SessionDep, organization_id: QueryId = None):
     stmt = select(Team).order_by(Team.id)
     if organization_id is not None:
         stmt = stmt.where(Team.organization_id == organization_id)
@@ -43,12 +43,12 @@ def list_teams(session: SessionDep, organization_id: int | None = None):
 
 
 @router.get("/{team_id}", response_model=TeamRead)
-def get_team(team_id: int, session: SessionDep):
+def get_team(team_id: PathId, session: SessionDep):
     return get_or_404(session, Team, team_id)
 
 
 @router.patch("/{team_id}", response_model=TeamRead)
-def update_team(team_id: int, body: TeamUpdate, session: SessionDep):
+def update_team(team_id: PathId, body: TeamUpdate, session: SessionDep):
     team = get_or_404(session, Team, team_id)
     changes = body.changes()
     if "name" in changes:
@@ -58,14 +58,14 @@ def update_team(team_id: int, body: TeamUpdate, session: SessionDep):
 
 
 @router.delete("/{team_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_team(team_id: int, session: SessionDep):
+def delete_team(team_id: PathId, session: SessionDep):
     team = get_or_404(session, Team, team_id)
     ensure_no_children(session, f"team {team_id}", [(WorkItem.team_id, team_id, "work item(s)")])
     delete(session, team)
 
 
 @router.get("/{team_id}/sprints/{sprint_id}/load", response_model=TeamSprintLoad)
-def team_sprint_load(team_id: int, sprint_id: int, session: SessionDep):
+def team_sprint_load(team_id: PathId, sprint_id: PathId, session: SessionDep):
     """Committed story points for one team in one sprint versus its capacity."""
     team = get_or_404(session, Team, team_id)
     sprint = get_or_404(session, Sprint, sprint_id)

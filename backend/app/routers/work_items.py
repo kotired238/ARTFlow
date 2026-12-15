@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from app.deps import SessionDep
+from app.deps import PathId, QueryId, SessionDep
 from app.enums import WorkItemStatus, WorkItemType
 from app.models import Feature, Sprint, Team, WorkItem
 from app.schemas import (
@@ -65,11 +65,11 @@ def _like_pattern(text: str) -> str:
 @router.get("", response_model=list[WorkItemRead])
 def list_work_items(
     session: SessionDep,
-    organization_id: int | None = None,
-    team_id: int | None = None,
-    sprint_id: int | None = None,
+    organization_id: QueryId = None,
+    team_id: QueryId = None,
+    sprint_id: QueryId = None,
     unscheduled: bool = False,
-    feature_id: int | None = None,
+    feature_id: QueryId = None,
     no_feature: bool = False,
     status: WorkItemStatus | None = None,
     type: WorkItemType | None = None,
@@ -138,12 +138,12 @@ def bulk_assign_sprint(body: WorkItemBulkSprint, session: SessionDep):
 
 
 @router.get("/{item_id}", response_model=WorkItemRead)
-def get_work_item(item_id: int, session: SessionDep):
+def get_work_item(item_id: PathId, session: SessionDep):
     return get_or_404(session, WorkItem, item_id)
 
 
 @router.patch("/{item_id}", response_model=WorkItemRead)
-def update_work_item(item_id: int, body: WorkItemUpdate, session: SessionDep):
+def update_work_item(item_id: PathId, body: WorkItemUpdate, session: SessionDep):
     item = get_or_404(session, WorkItem, item_id)
     changes = body.changes()
     if {"team_id", "sprint_id", "feature_id"} & changes.keys():
@@ -171,7 +171,7 @@ def _rank_between(prev: WorkItem | None, nxt: WorkItem | None) -> float | None:
 
 
 @router.post("/{item_id}/move", response_model=WorkItemRead)
-def move_work_item(item_id: int, body: WorkItemMove, session: SessionDep):
+def move_work_item(item_id: PathId, body: WorkItemMove, session: SessionDep):
     """Set status and re-rank an item directly after `after_id` (or at the top).
 
     Columns on the board are the team's rank order filtered by status, so
@@ -215,5 +215,5 @@ def move_work_item(item_id: int, body: WorkItemMove, session: SessionDep):
 
 
 @router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_work_item(item_id: int, session: SessionDep):
+def delete_work_item(item_id: PathId, session: SessionDep):
     delete(session, get_or_404(session, WorkItem, item_id))

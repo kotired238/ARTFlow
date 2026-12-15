@@ -1,7 +1,7 @@
 from fastapi import APIRouter, status
 from sqlmodel import Session, select
 
-from app.deps import SessionDep
+from app.deps import PathId, QueryId, SessionDep
 from app.models import Epic, Feature, Organization
 from app.schemas import EpicCreate, EpicRead, EpicUpdate
 from app.services import (
@@ -38,7 +38,7 @@ def create_epic(body: EpicCreate, session: SessionDep):
 
 
 @router.get("", response_model=list[EpicRead])
-def list_epics(session: SessionDep, organization_id: int | None = None):
+def list_epics(session: SessionDep, organization_id: QueryId = None):
     stmt = select(Epic).order_by(Epic.id)
     if organization_id is not None:
         stmt = stmt.where(Epic.organization_id == organization_id)
@@ -46,19 +46,19 @@ def list_epics(session: SessionDep, organization_id: int | None = None):
 
 
 @router.get("/{epic_id}", response_model=EpicRead)
-def get_epic(epic_id: int, session: SessionDep):
+def get_epic(epic_id: PathId, session: SessionDep):
     return to_read(session, [get_or_404(session, Epic, epic_id)])[0]
 
 
 @router.patch("/{epic_id}", response_model=EpicRead)
-def update_epic(epic_id: int, body: EpicUpdate, session: SessionDep):
+def update_epic(epic_id: PathId, body: EpicUpdate, session: SessionDep):
     epic = get_or_404(session, Epic, epic_id)
     apply_changes(epic, body.changes())
     return to_read(session, [save(session, epic)])[0]
 
 
 @router.delete("/{epic_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_epic(epic_id: int, session: SessionDep):
+def delete_epic(epic_id: PathId, session: SessionDep):
     epic = get_or_404(session, Epic, epic_id)
     ensure_no_children(session, f"epic {epic_id}", [(Feature.epic_id, epic_id, "feature(s)")])
     delete(session, epic)

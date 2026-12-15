@@ -108,4 +108,24 @@ describe("HierarchyTree", () => {
     expect(node("Customer Portal")).toHaveAttribute("aria-expanded", "false");
   });
 
+
+  it("reports a failed epics/features load instead of claiming there are no epics", async () => {
+    mockApi({ "GET /api/work-items": [] });
+    const onRetry = vi.fn();
+    const user = userEvent.setup();
+    renderWithProviders(
+      <HierarchyTree orgId={1} epics={[]} features={[]} onOpen={() => undefined} error={new Error("Cannot reach the ARTFlow API. Is the backend running?")} onRetry={onRetry} />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load epics and features: Cannot reach the ARTFlow API");
+    expect(screen.queryByText("No epics in this organization yet")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalled();
+  });
+
+  it("shows loading rather than an empty state while epics load", () => {
+    mockApi({ "GET /api/work-items": [] });
+    renderWithProviders(<HierarchyTree orgId={1} epics={[]} features={[]} onOpen={() => undefined} isLoading />);
+    expect(screen.queryByText("No epics in this organization yet")).not.toBeInTheDocument();
+    expect(within(screen.getByRole("tree")).getByText("Loading…")).toBeInTheDocument();
+  });
 });

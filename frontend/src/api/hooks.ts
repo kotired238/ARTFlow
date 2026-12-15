@@ -70,6 +70,11 @@ export function useFeatures(orgId: number | undefined) {
     epics: epics.data ?? [],
     features: (features.data ?? []).filter((f) => epicIds.has(f.epic_id)),
     isLoading: epics.isLoading || features.isLoading,
+    error: epics.error ?? features.error,
+    refetch: () => {
+      void epics.refetch();
+      void features.refetch();
+    },
   };
 }
 

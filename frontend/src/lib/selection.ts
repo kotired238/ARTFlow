@@ -26,7 +26,7 @@ export interface Selection {
 
 function readInt(value: string | null): number | null {
   const n = Number(value);
-  return value !== null && Number.isInteger(n) && n > 0 ? n : null;
+  return value !== null && Number.isSafeInteger(n) && n > 0 ? n : null;
 }
 
 function readSprintFilter(value: string | null): SprintFilter {
