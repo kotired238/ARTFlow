@@ -210,6 +210,14 @@ class WorkItemUpdate(UpdateModel):
     feature_id: Id | None = None
 
 
+class WorkItemMove(InputModel):
+    """Drag-and-drop move: new status, placed directly after `after_id`
+    in the team's rank order (null = top)."""
+
+    status: WorkItemStatus
+    after_id: Id | None = None
+
+
 class WorkItemRead(ReadModel):
     type: WorkItemType
     title: str
