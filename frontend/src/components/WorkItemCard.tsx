@@ -1,6 +1,6 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import type { KeyboardEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent } from "react";
 
 import type { WorkItem } from "../api/types";
 import { Avatar, PointsPill, TypeBadge } from "./Badges";
@@ -47,11 +47,17 @@ export function WorkItemCardView({ item, featureTitle, overlay }: CardViewProps)
 interface SortableCardProps {
   item: WorkItem;
   featureTitle?: string;
+  selected?: boolean;
   onOpen: (id: number) => void;
 }
 
-export function WorkItemCard({ item, featureTitle, onOpen }: SortableCardProps) {
+export function WorkItemCard({ item, featureTitle, selected = false, onOpen }: SortableCardProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: item.id });
+  const nodeRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (selected) nodeRef.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [selected]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Enter") {
@@ -64,7 +70,11 @@ export function WorkItemCard({ item, featureTitle, onOpen }: SortableCardProps) 
 
   return (
     <div
-      ref={setNodeRef}
+      ref={(node) => {
+        setNodeRef(node);
+        nodeRef.current = node;
+      }}
+      data-selected={selected || undefined}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       {...attributes}
       {...listeners}
@@ -74,7 +84,7 @@ export function WorkItemCard({ item, featureTitle, onOpen }: SortableCardProps) 
       data-testid={`card-${item.id}`}
       className={`cursor-grab rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 active:cursor-grabbing ${
         isDragging ? "opacity-40" : ""
-      }`}
+      } ${selected ? "ring-2 ring-indigo-500 ring-offset-2 ring-offset-slate-100" : ""}`}
     >
       <WorkItemCardView item={item} featureTitle={featureTitle} />
     </div>

@@ -28,10 +28,11 @@ interface Props {
   teamId: number;
   sprintId: number;
   features: Feature[];
+  selectedId?: number | null;
   onOpen: (id: number) => void;
 }
 
-export function Board({ teamId, sprintId, features, onOpen }: Props) {
+export function Board({ teamId, sprintId, features, selectedId = null, onOpen }: Props) {
   const query = useBoardItems(teamId, sprintId);
   const move = useMoveWorkItem(teamId, sprintId);
   const items = useMemo(() => query.data ?? [], [query.data]);
@@ -76,6 +77,7 @@ export function Board({ teamId, sprintId, features, onOpen }: Props) {
             status={status}
             items={dnd.columns[status].map((id) => byId.get(id)).filter((i): i is WorkItem => !!i)}
             featureTitles={featureTitles}
+            selectedId={selectedId}
             onOpen={onOpen}
           />
         ))}

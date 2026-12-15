@@ -18,11 +18,22 @@ export const sprints: Sprint[] = [
 const progress = { total_items: 0, done_items: 0, total_points: 0, done_points: 0, percent: 0 };
 
 export const epics: Epic[] = [
-  { id: 1, organization_id: 1, title: "Customer Portal", description: "", feature_count: 1, progress, ...stamp },
+  {
+    id: 1, organization_id: 1, title: "Customer Portal", description: "", feature_count: 2,
+    progress: { total_items: 6, done_items: 2, total_points: 21, done_points: 8, percent: 38.1 },
+    ...stamp,
+  },
+  { id: 2, organization_id: 1, title: "Platform Observability", description: "", feature_count: 0, progress, ...stamp },
 ];
 
 export const features: Feature[] = [
-  { id: 5, epic_id: 1, title: "Billing History", description: "", progress, ...stamp },
+  {
+    id: 5, epic_id: 1, title: "Billing History", description: "",
+    progress: { total_items: 4, done_items: 2, total_points: 13, done_points: 8, percent: 61.5 },
+    ...stamp,
+  },
+  { id: 7, epic_id: 1, title: "Support Center", description: "",
+    progress: { total_items: 2, done_items: 0, total_points: 8, done_points: 0, percent: 0 }, ...stamp },
   { id: 6, epic_id: 99, title: "Other org feature", description: "", progress, ...stamp },
 ];
 

@@ -1,11 +1,19 @@
-from fastapi import APIRouter, status
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import func
 from sqlmodel import Session, select
 
 from app.deps import SessionDep
 from app.enums import WorkItemStatus, WorkItemType
 from app.models import Feature, Sprint, Team, WorkItem
-from app.schemas import WorkItemCreate, WorkItemMove, WorkItemRead, WorkItemUpdate
+from app.schemas import (
+    WorkItemBulkSprint,
+    WorkItemCreate,
+    WorkItemMove,
+    WorkItemRead,
+    WorkItemUpdate,
+)
 from app.services import (
     apply_changes,
     delete,
@@ -49,16 +57,31 @@ def create_work_item(body: WorkItemCreate, session: SessionDep):
     return save(session, WorkItem(**data))
 
 
+def _like_pattern(text: str) -> str:
+    escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
 @router.get("", response_model=list[WorkItemRead])
 def list_work_items(
     session: SessionDep,
+    organization_id: int | None = None,
     team_id: int | None = None,
     sprint_id: int | None = None,
+    unscheduled: bool = False,
     feature_id: int | None = None,
+    no_feature: bool = False,
     status: WorkItemStatus | None = None,
     type: WorkItemType | None = None,
     assignee: str | None = None,
+    q: Annotated[str | None, Query(max_length=200)] = None,
 ):
+    for flag, value, other in (("unscheduled", unscheduled, sprint_id), ("no_feature", no_feature, feature_id)):
+        if value and other is not None:
+            raise HTTPException(
+                status_code=422,
+                detail=[{"loc": ["query", flag], "msg": f"{flag} cannot be combined with {'sprint_id' if flag == 'unscheduled' else 'feature_id'}", "type": "value_error"}],
+            )
     stmt = select(WorkItem).order_by(WorkItem.rank_order, WorkItem.id)
     filters = {
         WorkItem.team_id: team_id,
@@ -71,7 +94,47 @@ def list_work_items(
     for column, value in filters.items():
         if value is not None:
             stmt = stmt.where(column == value)
+    if organization_id is not None:
+        stmt = stmt.join(Team, Team.id == WorkItem.team_id).where(Team.organization_id == organization_id)
+    if unscheduled:
+        stmt = stmt.where(WorkItem.sprint_id.is_(None))
+    if no_feature:
+        stmt = stmt.where(WorkItem.feature_id.is_(None))
+    if q is not None and q.strip():
+        pattern = _like_pattern(q.strip())
+        stmt = stmt.where(
+            WorkItem.title.ilike(pattern, escape="\\") | WorkItem.description.ilike(pattern, escape="\\")
+        )
     return session.exec(stmt).all()
+
+
+@router.post("/bulk-sprint", response_model=list[WorkItemRead])
+def bulk_assign_sprint(body: WorkItemBulkSprint, session: SessionDep):
+    """Set sprint_id on every listed item in one transaction: all or nothing."""
+    items = {i.id: i for i in session.exec(select(WorkItem).where(WorkItem.id.in_(body.ids))).all()}
+    missing = [i for i in body.ids if i not in items]
+    if missing:
+        raise unprocessable("ids", f"WorkItem(s) {', '.join(map(str, missing))} do not exist")
+    sprint = ensure_fk(session, Sprint, body.sprint_id, "sprint_id")
+    if sprint is not None:
+        team_orgs = dict(
+            session.exec(
+                select(Team.id, Team.organization_id).where(Team.id.in_({i.team_id for i in items.values()}))
+            ).all()
+        )
+        foreign = [i.id for i in items.values() if team_orgs[i.team_id] != sprint.organization_id]
+        if foreign:
+            raise unprocessable(
+                "sprint_id",
+                f"Sprint {sprint.id} belongs to a different organization than item(s) {', '.join(map(str, sorted(foreign)))}",
+            )
+    for item in items.values():
+        apply_changes(item, {"sprint_id": body.sprint_id})
+        session.add(item)
+    session.commit()
+    for item in items.values():
+        session.refresh(item)
+    return [items[i] for i in body.ids]
 
 
 @router.get("/{item_id}", response_model=WorkItemRead)

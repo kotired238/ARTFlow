@@ -77,10 +77,21 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return data as T;
 }
 
-function query(params: Record<string, number | string | null | undefined>): string {
+export interface WorkItemQuery {
+  organization_id?: number;
+  team_id?: number;
+  sprint_id?: number;
+  unscheduled?: boolean;
+  feature_id?: number;
+  no_feature?: boolean;
+  status?: string;
+  q?: string;
+}
+
+function query(params: Record<string, number | string | boolean | null | undefined>): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
-    if (value !== null && value !== undefined) search.set(key, String(value));
+    if (value !== null && value !== undefined && value !== false && value !== "") search.set(key, String(value));
   }
   const s = search.toString();
   return s ? `?${s}` : "";
@@ -97,13 +108,15 @@ export const api = {
   features: () => request<Feature[]>("GET", "/api/features"),
   teamLoad: (teamId: number, sprintId: number) =>
     request<TeamSprintLoad>("GET", `/api/teams/${teamId}/sprints/${sprintId}/load`),
-  workItems: (filters: { team_id: number; sprint_id: number }) =>
-    request<WorkItem[]>("GET", `/api/work-items${query(filters)}`),
+  workItems: (filters: WorkItemQuery) =>
+    request<WorkItem[]>("GET", `/api/work-items${query({ ...filters })}`),
   workItem: (id: number) => request<WorkItem>("GET", `/api/work-items/${id}`),
   createWorkItem: (body: WorkItemCreate) => request<WorkItem>("POST", "/api/work-items", body),
   updateWorkItem: (id: number, patch: WorkItemPatch) =>
     request<WorkItem>("PATCH", `/api/work-items/${id}`, patch),
   moveWorkItem: (id: number, move: WorkItemMove) =>
     request<WorkItem>("POST", `/api/work-items/${id}/move`, move),
+  bulkAssignSprint: (ids: number[], sprintId: number | null) =>
+    request<WorkItem[]>("POST", "/api/work-items/bulk-sprint", { ids, sprint_id: sprintId }),
   deleteWorkItem: (id: number) => request<void>("DELETE", `/api/work-items/${id}`),
 };

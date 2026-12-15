@@ -218,6 +218,19 @@ class WorkItemMove(InputModel):
     after_id: Id | None = None
 
 
+class WorkItemBulkSprint(InputModel):
+    """Assign many items to one sprint (or unschedule with null) atomically."""
+
+    ids: Annotated[list[Id], Field(min_length=1, max_length=500)]
+    sprint_id: Id | None
+
+    @model_validator(mode="after")
+    def _unique(self):
+        if len(set(self.ids)) != len(self.ids):
+            raise ValueError("ids must not contain duplicates")
+        return self
+
+
 class WorkItemRead(ReadModel):
     type: WorkItemType
     title: str

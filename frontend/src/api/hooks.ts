@@ -1,8 +1,16 @@
-import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 
 import { useToast } from "../components/Toast";
 import { applyLocalMove, upsertInBoard } from "../lib/board";
-import { api, ApiError } from "./client";
+import type { BacklogFilters } from "../lib/selection";
+import { api, ApiError, type WorkItemQuery } from "./client";
 import type { Team, WorkItem, WorkItemCreate, WorkItemMove, WorkItemPatch } from "./types";
 
 export const keys = {
@@ -16,7 +24,25 @@ export const keys = {
   item: (id: number) => ["workItem", id] as const,
   loads: ["teamLoad"] as const,
   load: (teamId: number, sprintId: number) => ["teamLoad", teamId, sprintId] as const,
+  // Not under "workItems": those keys are board lists shaped [_, team, sprint].
+  backlogs: ["backlog"] as const,
+  backlog: (orgId: number, query: WorkItemQuery) => ["backlog", orgId, query] as const,
+  featureItems: (featureId: number) => ["featureItems", featureId] as const,
+  unlinked: (orgId: number) => ["featureItems", "none", orgId] as const,
 };
+
+/** Translate backlog filters into the work-items API query. */
+export function backlogQuery(orgId: number, filters: BacklogFilters): WorkItemQuery {
+  const q = filters.q.trim();
+  return {
+    organization_id: orgId,
+    ...(filters.team !== null && { team_id: filters.team }),
+    ...(filters.sprint === "none" && { unscheduled: true }),
+    ...(typeof filters.sprint === "number" && { sprint_id: filters.sprint }),
+    ...(filters.status !== null && { status: filters.status }),
+    ...(q && { q }),
+  };
+}
 
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong";
@@ -54,6 +80,29 @@ export const useBoardItems = (teamId: number | null, sprintId: number | null) =>
     enabled: teamId !== null && sprintId !== null,
   });
 
+export function useBacklogItems(orgId: number, filters: BacklogFilters, enabled = true) {
+  const query = backlogQuery(orgId, filters);
+  return useQuery({
+    queryKey: keys.backlog(orgId, query),
+    queryFn: () => api.workItems(query),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+export const useFeatureItems = (featureId: number, enabled: boolean) =>
+  useQuery({
+    queryKey: keys.featureItems(featureId),
+    queryFn: () => api.workItems({ feature_id: featureId }),
+    enabled,
+  });
+
+export const useUnlinkedItems = (orgId: number) =>
+  useQuery({
+    queryKey: keys.unlinked(orgId),
+    queryFn: () => api.workItems({ organization_id: orgId, no_feature: true }),
+  });
+
 export const useWorkItem = (id: number | null) =>
   useQuery({ queryKey: keys.item(id ?? 0), queryFn: () => api.workItem(id!), enabled: id !== null, retry: false });
 
@@ -68,16 +117,31 @@ export function useTeamLoads(teams: Team[], sprintId: number | null) {
 }
 
 // ---------------------------------------------------------------- mutations
-/** Reflect a saved item in every cached board list and in its detail cache. */
-export function syncItem(qc: QueryClient, item: WorkItem): void {
-  qc.setQueryData(keys.item(item.id), item);
-  for (const [key, data] of qc.getQueriesData<WorkItem[]>({ queryKey: keys.boards })) {
-    const [, teamId, sprintId] = key as unknown as [string, number, number];
-    if (data) qc.setQueryData(key, upsertInBoard(data, item, teamId, sprintId));
-  }
+/** Refetch everything derived from work items: loads, rollups, backlog lists, tree children. */
+function invalidateDerived(qc: QueryClient): void {
   void qc.invalidateQueries({ queryKey: keys.loads });
   void qc.invalidateQueries({ queryKey: keys.features });
   void qc.invalidateQueries({ queryKey: ["epics"] });
+  void qc.invalidateQueries({ queryKey: keys.backlogs });
+  void qc.invalidateQueries({ queryKey: ["featureItems"] });
+}
+
+/** Reflect saved items in every cached board list and in their detail caches. */
+export function syncItems(qc: QueryClient, items: WorkItem[]): void {
+  for (const item of items) qc.setQueryData(keys.item(item.id), item);
+  for (const [key, data] of qc.getQueriesData<WorkItem[]>({ queryKey: keys.boards })) {
+    const [, teamId, sprintId] = key as unknown as [string, number, number];
+    if (!data) continue;
+    qc.setQueryData(
+      key,
+      items.reduce((list, item) => upsertInBoard(list, item, teamId, sprintId), data),
+    );
+  }
+  invalidateDerived(qc);
+}
+
+export function syncItem(qc: QueryClient, item: WorkItem): void {
+  syncItems(qc, [item]);
 }
 
 function removeItem(qc: QueryClient, id: number): void {
@@ -85,9 +149,7 @@ function removeItem(qc: QueryClient, id: number): void {
   for (const [key, data] of qc.getQueriesData<WorkItem[]>({ queryKey: keys.boards })) {
     if (data) qc.setQueryData(key, data.filter((i) => i.id !== id));
   }
-  void qc.invalidateQueries({ queryKey: keys.loads });
-  void qc.invalidateQueries({ queryKey: keys.features });
-  void qc.invalidateQueries({ queryKey: ["epics"] });
+  invalidateDerived(qc);
 }
 
 interface MoveVars extends WorkItemMove {
@@ -131,6 +193,16 @@ export function useCreateWorkItem() {
   return useMutation({
     mutationFn: (body: WorkItemCreate) => api.createWorkItem(body),
     onSuccess: (item) => syncItem(qc, item),
+  });
+}
+
+/** Assign many items to a sprint (null = unschedule) in one request. */
+export function useBulkAssignSprint() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ ids, sprintId }: { ids: number[]; sprintId: number | null }) =>
+      api.bulkAssignSprint(ids, sprintId),
+    onSuccess: (items) => syncItems(qc, items),
   });
 }
 

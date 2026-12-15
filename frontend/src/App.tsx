@@ -1,11 +1,27 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { errorMessage, useFeatures, useOrganizations, useSprints, useTeamLoads, useTeams } from "./api/hooks";
-import type { Organization, Sprint, TeamSprintLoad } from "./api/types";
+import {
+  errorMessage,
+  useBacklogItems,
+  useBoardItems,
+  useFeatures,
+  useOrganizations,
+  useSprints,
+  useTeamLoads,
+  useTeams,
+  useUpdateWorkItem,
+} from "./api/hooks";
+import { WORK_ITEM_STATUSES, type Organization, type Sprint, type TeamSprintLoad, type WorkItem } from "./api/types";
 import { Board } from "./components/Board";
+import { CommandPalette } from "./components/CommandPalette";
 import { IssueDrawer, type DrawerTarget } from "./components/IssueDrawer";
+import { useToast } from "./components/Toast";
 import { TopNav } from "./components/TopNav";
-import { useSelection } from "./lib/selection";
+import { groupByStatus } from "./lib/board";
+import { buildCommands } from "./lib/commands";
+import { DEFAULT_BACKLOG_FILTERS, useSelection, type View } from "./lib/selection";
+import { step, useShortcuts } from "./lib/useShortcuts";
+import { BacklogView } from "./views/BacklogView";
 
 /** Active sprint first, then the next planned one, then the most recent. */
 export function defaultSprintId(sprints: Sprint[]): number | null {
@@ -61,6 +77,11 @@ function Workspace({
   const teams = useMemo(() => teamsQuery.data ?? [], [teamsQuery.data]);
   const sprints = useMemo(() => sprintsQuery.data ?? [], [sprintsQuery.data]);
   const [creating, setCreating] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const update = useUpdateWorkItem();
+  const toast = useToast();
+  const view = selection.view;
 
   // Fall back to sensible defaults when the URL names nothing (or something stale).
   const teamId = teams.some((t) => t.id === selection.team) ? selection.team : (teams[0]?.id ?? null);
@@ -79,9 +100,26 @@ function Workspace({
     return map;
   }, [loadQueries]);
 
+  // Items in the current view, in on-screen order: this is what J/K walks.
+  const boardItems = useBoardItems(view === "board" ? teamId : null, view === "board" ? sprintId : null);
+  const backlogItems = useBacklogItems(orgId, selection.backlog, view === "backlog");
+  const visibleItems = useMemo<WorkItem[]>(() => {
+    if (view === "backlog") return backlogItems.data ?? [];
+    const list = boardItems.data ?? [];
+    const byId = new Map(list.map((i) => [i.id, i]));
+    const columns = groupByStatus(list);
+    return WORK_ITEM_STATUSES.flatMap((status) => columns[status].map((id) => byId.get(id)!));
+  }, [view, backlogItems.data, boardItems.data]);
+  const order = useMemo(() => visibleItems.map((i) => i.id), [visibleItems]);
+  const selectedItem = visibleItems.find((i) => i.id === selectedId) ?? null;
+
   const drawer: DrawerTarget | null = creating
     ? teamId !== null
-      ? { mode: "create", teamId, sprintId }
+      ? {
+          mode: "create",
+          teamId: view === "backlog" ? (selection.backlog.team ?? teamId) : teamId,
+          sprintId: view === "backlog" ? (typeof selection.backlog.sprint === "number" ? selection.backlog.sprint : null) : sprintId,
+        }
       : null
     : selection.item !== null
       ? { mode: "edit", id: selection.item }
@@ -91,6 +129,61 @@ function Workspace({
     setCreating(false);
     select({ item: null });
   };
+  const openCreate = useCallback(() => {
+    select({ item: null });
+    setCreating(true);
+  }, [select]);
+  const openItem = useCallback(
+    (id: number) => {
+      setSelectedId(id);
+      setCreating(false);
+      select({ item: id });
+    },
+    [select],
+  );
+  const goTo = useCallback((next: View) => select({ view: next, item: null }), [select]);
+
+  const moveSelected = useCallback(
+    (target: number | null) => {
+      if (!selectedItem) return;
+      const name = target === null ? "No sprint" : (sprints.find((s) => s.id === target)?.name ?? `sprint ${target}`);
+      update.mutateAsync({ id: selectedItem.id, patch: { sprint_id: target } }).then(
+        () => toast.success(`Moved “${selectedItem.title}” to ${name}`),
+        (error: unknown) => toast.error(`Move failed: ${errorMessage(error)}`),
+      );
+    },
+    [selectedItem, sprints, update, toast],
+  );
+
+  const commands = useMemo(
+    () =>
+      buildCommands({
+        view,
+        teams,
+        sprints,
+        currentTeamId: teamId,
+        selected: selectedItem,
+        goTo,
+        create: openCreate,
+        moveSelected,
+        switchTeam: (id) => select({ team: id, view: "board" }),
+      }),
+    [view, teams, sprints, teamId, selectedItem, goTo, openCreate, moveSelected, select],
+  );
+
+  useShortcuts({
+    enabled: drawer === null && !paletteOpen,
+    paletteEnabled: drawer === null,
+    onNext: () => setSelectedId((id) => step(order, id, 1)),
+    onPrev: () => setSelectedId((id) => step(order, id, -1)),
+    onEdit: () => {
+      if (selectedItem) openItem(selectedItem.id);
+    },
+    onCreate: () => {
+      if (teamId !== null) openCreate();
+    },
+    onTogglePalette: () => setPaletteOpen((open) => !open),
+  });
 
   let main;
   if (teamsQuery.isPending || sprintsQuery.isPending) {
@@ -101,12 +194,27 @@ function Workspace({
         {errorMessage(teamsQuery.error ?? sprintsQuery.error)}
       </p>
     );
+  } else if (view === "backlog") {
+    main = (
+      <BacklogView
+        orgId={orgId}
+        teams={teams}
+        sprints={sprints}
+        epics={epics}
+        features={features}
+        filters={selection.backlog}
+        onFiltersChange={(patch) => select({ backlog: patch })}
+        query={backlogItems}
+        selectedId={selectedId}
+        onOpen={openItem}
+      />
+    );
   } else if (teamId === null) {
     main = <p className="p-8 text-sm text-slate-500">This organization has no teams yet.</p>;
   } else if (sprintId === null) {
     main = <p className="p-8 text-sm text-slate-500">This organization has no sprints yet.</p>;
   } else {
-    main = <Board teamId={teamId} sprintId={sprintId} features={features} onOpen={(id) => select({ item: id })} />;
+    main = <Board teamId={teamId} sprintId={sprintId} features={features} selectedId={selectedId} onOpen={openItem} />;
   }
 
   return (
@@ -115,7 +223,7 @@ function Workspace({
         organizations={organizations}
         orgId={orgId}
         onSelectOrg={(id) => {
-          select({ team: null, sprint: null, item: null });
+          select({ team: null, sprint: null, item: null, backlog: { ...DEFAULT_BACKLOG_FILTERS } });
           onSelectOrg(id);
         }}
         teams={teams}
@@ -125,10 +233,10 @@ function Workspace({
         sprints={sprints}
         sprintId={sprintId}
         onSelectSprint={(id) => select({ sprint: id })}
-        onNewItem={() => {
-          select({ item: null });
-          setCreating(true);
-        }}
+        onNewItem={openCreate}
+        view={view}
+        onViewChange={goTo}
+        onOpenPalette={() => setPaletteOpen(true)}
       />
       <main className="flex min-h-0 flex-1 flex-col">{main}</main>
       {drawer && (
@@ -142,10 +250,12 @@ function Workspace({
           onClose={closeDrawer}
           onCreated={(id) => {
             setCreating(false);
+            setSelectedId(id);
             select({ item: id });
           }}
         />
       )}
+      {paletteOpen && <CommandPalette commands={commands} onClose={() => setPaletteOpen(false)} />}
     </div>
   );
 }

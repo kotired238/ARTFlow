@@ -19,10 +19,11 @@ interface Props {
   status: WorkItemStatus;
   items: WorkItem[];
   featureTitles: Map<number, string>;
+  selectedId: number | null;
   onOpen: (id: number) => void;
 }
 
-export function BoardColumn({ status, items, featureTitles, onOpen }: Props) {
+export function BoardColumn({ status, items, featureTitles, selectedId, onOpen }: Props) {
   const { setNodeRef, isOver } = useDroppable({ id: columnDroppableId(status) });
 
   return (
@@ -52,6 +53,7 @@ export function BoardColumn({ status, items, featureTitles, onOpen }: Props) {
               key={item.id}
               item={item}
               featureTitle={item.feature_id !== null ? featureTitles.get(item.feature_id) : undefined}
+              selected={item.id === selectedId}
               onOpen={onOpen}
             />
           ))}

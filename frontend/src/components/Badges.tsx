@@ -17,13 +17,13 @@ export function TypeBadge({ type }: { type: WorkItemType }) {
 export function PointsPill({ points }: { points: number | null }) {
   if (points === null) {
     return (
-      <span className="rounded-full border border-dashed border-slate-300 px-2 py-0.5 text-[11px] text-slate-400" title="Not estimated">
+      <span className="whitespace-nowrap rounded-full border border-dashed border-slate-300 px-2 py-0.5 text-[11px] text-slate-400" title="Not estimated">
         – pts
       </span>
     );
   }
   return (
-    <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[11px] font-semibold text-white" title={`${points} story points`}>
+    <span className="whitespace-nowrap rounded-full bg-slate-800 px-2 py-0.5 text-[11px] font-semibold text-white" title={`${points} story points`}>
       {points} pts
     </span>
   );
